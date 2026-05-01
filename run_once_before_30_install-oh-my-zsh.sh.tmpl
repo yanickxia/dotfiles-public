@@ -1,0 +1,157 @@
+#!/bin/bash
+
+set -e
+
+echo "🚀 开始检查并安装 Oh My Zsh..."
+
+{{- $data := default (dict) (index . "data") -}}
+{{- $region := default "cn" (default (index $data "region") (index . "region")) -}}
+{{- $useMirror := default "N" (default (index $data "use_mirror") (index . "use_mirror")) -}}
+
+REGION="{{ $region }}"
+USE_MIRROR="{{ $useMirror }}"
+
+is_yes() {
+    [ "$1" = "Y" ] || [ "$1" = "y" ]
+}
+
+{{ template "github-mirrors.yml" . }}
+
+OHMYZSH_REMOTES=()
+while IFS= read -r ohmyzsh_remote; do
+    [ -n "$ohmyzsh_remote" ] && OHMYZSH_REMOTES+=("$ohmyzsh_remote")
+done < <(github_clone_urls "ohmyzsh/ohmyzsh")
+if _github_use_mirror; then
+    OHMYZSH_SOURCE_DESC="镜像优先（cn）"
+else
+    OHMYZSH_SOURCE_DESC="官方源（global）"
+fi
+OHMYZSH_REMOTE="${OHMYZSH_REMOTES[0]}"
+OHMYZSH_OFFICIAL_REMOTE="${GITHUB_OFFICIAL_BASE}/ohmyzsh/ohmyzsh.git"
+
+clone_from_github_repo() {
+    local repo target url
+    local -a urls
+    repo="$1"
+    target="$2"
+    urls=()
+    while IFS= read -r url; do
+        [ -n "$url" ] && urls+=("$url")
+    done < <(github_clone_urls "$repo")
+
+    for url in "${urls[@]}"; do
+        echo "📦 尝试克隆 ${repo}: $url"
+        rm -rf "$target"
+        if git clone --depth=1 "$url" "$target" 2>/dev/null; then
+            return 0
+        fi
+        echo "⚠️  克隆失败: $url"
+    done
+
+    return 1
+}
+
+echo "🚀 开始检查并安装 Oh My Zsh（使用 $OHMYZSH_SOURCE_DESC）..."
+
+# 检查 Oh My Zsh 是否已安装
+if [ -d "$HOME/.oh-my-zsh" ]; then
+    echo "✅ Oh My Zsh 已经安装"
+    current_remote=$(git -C "$HOME/.oh-my-zsh" remote get-url origin 2>/dev/null || echo "")
+    if _github_use_mirror; then
+        if [ "$current_remote" != "$OHMYZSH_REMOTE" ]; then
+            echo "🔄 切换到 $OHMYZSH_SOURCE_DESC..."
+            git -C "$HOME/.oh-my-zsh" remote set-url origin "$OHMYZSH_REMOTE"
+            echo "✅ 已切换到 $OHMYZSH_SOURCE_DESC"
+        fi
+    else
+        if [ "$current_remote" != "$OHMYZSH_OFFICIAL_REMOTE" ]; then
+            echo "🔄 切换到 $OHMYZSH_SOURCE_DESC..."
+            git -C "$HOME/.oh-my-zsh" remote set-url origin "$OHMYZSH_OFFICIAL_REMOTE"
+            echo "✅ 已切换到 $OHMYZSH_SOURCE_DESC"
+        fi
+    fi
+else
+    echo "📦 正在从 $OHMYZSH_SOURCE_DESC 安装 Oh My Zsh..."
+    ohmyzsh_clone_ok="false"
+    for remote in "${OHMYZSH_REMOTES[@]}"; do
+        echo "📦 尝试克隆 Oh My Zsh: $remote"
+        rm -rf /tmp/ohmyzsh-install
+        if git clone "$remote" /tmp/ohmyzsh-install; then
+            OHMYZSH_REMOTE="$remote"
+            ohmyzsh_clone_ok="true"
+            break
+        fi
+        echo "⚠️  克隆失败: $remote"
+    done
+    if [ "$ohmyzsh_clone_ok" != "true" ]; then
+        echo "❌ Oh My Zsh 克隆失败，请检查网络后重试"
+        exit 1
+    fi
+    cd /tmp/ohmyzsh-install/tools
+    RUNZSH=no CHSH=no REMOTE="$OHMYZSH_REMOTE" sh install.sh
+    cd - > /dev/null
+    rm -rf /tmp/ohmyzsh-install
+    echo "✅ Oh My Zsh 安装完成"
+fi
+
+# 安装 zsh-autosuggestions 插件
+ZSH_CUSTOM="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
+if [ -d "$ZSH_CUSTOM/plugins/zsh-autosuggestions" ]; then
+    echo "✅ zsh-autosuggestions 插件已经安装"
+else
+    echo "📦 正在安装 zsh-autosuggestions 插件..."
+    clone_from_github_repo \
+        "zsh-users/zsh-autosuggestions" \
+        "$ZSH_CUSTOM/plugins/zsh-autosuggestions"
+    echo "✅ zsh-autosuggestions 插件安装完成"
+fi
+
+# 安装 zsh-syntax-highlighting 插件（可选，常用插件）
+if [ -d "$ZSH_CUSTOM/plugins/zsh-syntax-highlighting" ]; then
+    echo "✅ zsh-syntax-highlighting 插件已经安装"
+else
+    echo "📦 正在安装 zsh-syntax-highlighting 插件..."
+    clone_from_github_repo \
+        "zsh-users/zsh-syntax-highlighting" \
+        "$ZSH_CUSTOM/plugins/zsh-syntax-highlighting"
+    echo "✅ zsh-syntax-highlighting 插件安装完成"
+fi
+
+# 安装 zsh-lazyload 插件
+if [ -d "$ZSH_CUSTOM/plugins/zsh-lazyload" ]; then
+    echo "✅ zsh-lazyload 插件已经安装"
+else
+    echo "📦 正在安装 zsh-lazyload 插件..."
+    clone_from_github_repo \
+        "qoomon/zsh-lazyload" \
+        "$ZSH_CUSTOM/plugins/zsh-lazyload"
+    echo "✅ zsh-lazyload 插件安装完成"
+fi
+
+if command -v zsh >/dev/null 2>&1; then
+    ZSH_PATH="$(command -v zsh)"
+    if [ "${SHELL:-}" != "$ZSH_PATH" ]; then
+        if [ -r /etc/shells ] && ! grep -q "$ZSH_PATH" /etc/shells; then
+            echo "⚠️  $ZSH_PATH 未在 /etc/shells 中，跳过默认 shell 修改"
+        else
+            echo "🔄 正在将默认 shell 切换到 zsh..."
+            if command -v chsh >/dev/null 2>&1; then
+                sudo chsh -s "$ZSH_PATH" "$USER" 2>/dev/null || sudo chsh -s "$ZSH_PATH"
+                echo "✅ 默认 shell 已切换为 zsh"
+            else
+                echo "⚠️  未找到 chsh，跳过默认 shell 修改"
+            fi
+        fi
+    else
+        echo "✅ 默认 shell 已是 zsh"
+    fi
+else
+    echo "⚠️  未找到 zsh，跳过默认 shell 修改"
+fi
+
+echo "🎉 Oh My Zsh 配置完成！"
+echo ""
+echo "💡 提示："
+echo "  - 当前源：$OHMYZSH_SOURCE_DESC"
+echo "  - 如需更新 Oh My Zsh，运行: omz update"
+echo "  - 插件已安装到: $ZSH_CUSTOM/plugins/"

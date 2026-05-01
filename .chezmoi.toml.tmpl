@@ -1,0 +1,13 @@
+{{- $regionChoices := list "cn" "global" -}}
+{{- $regionList := promptMultichoiceOnce . "region" "选择 region（cn/global）" $regionChoices (list "cn" "global") -}}
+{{- $region := index $regionList 0 -}}
+{{- $useMirror := "N" -}}
+{{- if eq $region "cn" -}}
+{{- $ynChoices := list "Y" "N" -}}
+{{- $useMirrorList := promptMultichoiceOnce . "use_mirror" "是否启用 GitHub 镜像回退（Y/N）" $ynChoices (list "N") -}}
+{{- $useMirror = index $useMirrorList 0 -}}
+{{- end -}}
+
+[data]
+    region = {{ $region | quote }}
+    use_mirror = {{ $useMirror | quote }}

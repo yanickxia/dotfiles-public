@@ -1,0 +1,80 @@
+# Centralized GitHub mirror definitions.
+# Keep all GitHub mirror endpoints in this file for easier replacement.
+
+GITHUB_OFFICIAL_BASE="https://github.com"
+GITHUB_MIRROR_PROXY_BASES=(
+    "https://mirror.ghproxy.com/https://github.com"
+    "https://ghproxy.com/https://github.com"
+)
+GITHUB_MIRROR_GITCLONE_BASE="https://gitclone.com/github.com"
+GITHUB_MIRROR_OHMYZSH_CERNET="https://mirrors.cernet.edu.cn/ohmyzsh.git"
+GITHUB_MIRROR_LAZYVIM_GITEE="https://gitee.com/mirrors/LazyVim-starter.git"
+GITHUB_MIRROR_ZSH_AUTOSUGGESTIONS_GITEE="https://gitee.com/mirrors/zsh-autosuggestions"
+GITHUB_MIRROR_ZSH_SYNTAX_HIGHLIGHTING_GITEE="https://gitee.com/mirrors/zsh-syntax-highlighting"
+GITHUB_MIRROR_ZSH_LAZYLOAD_GITCODE="https://gitcode.com/gh_mirrors/zs/zsh-lazyload.git"
+GITHUB_MIRROR_NVM_INSTALL_SCRIPT="https://gitee.com/mirrors/nvm/raw/master/install.sh"
+
+_github_is_yes() {
+    [ "$1" = "Y" ] || [ "$1" = "y" ]
+}
+
+_github_use_mirror() {
+    [ "${REGION:-}" = "cn" ] \
+        && _github_is_yes "${USE_MIRROR:-N}" \
+        && ! _github_is_yes "${USE_PROXY:-N}"
+}
+
+github_repo_extra_mirror_url() {
+    case "$1" in
+        "ohmyzsh/ohmyzsh")
+            echo "$GITHUB_MIRROR_OHMYZSH_CERNET"
+            ;;
+        "LazyVim/starter")
+            echo "$GITHUB_MIRROR_LAZYVIM_GITEE"
+            ;;
+        "zsh-users/zsh-autosuggestions")
+            echo "$GITHUB_MIRROR_ZSH_AUTOSUGGESTIONS_GITEE"
+            ;;
+        "zsh-users/zsh-syntax-highlighting")
+            echo "$GITHUB_MIRROR_ZSH_SYNTAX_HIGHLIGHTING_GITEE"
+            ;;
+        "qoomon/zsh-lazyload")
+            echo "$GITHUB_MIRROR_ZSH_LAZYLOAD_GITCODE"
+            ;;
+    esac
+}
+
+github_release_latest_urls() {
+    local repo asset mirror_base
+    local -a urls
+    repo="$1"
+    asset="$2"
+    urls=()
+
+    if _github_use_mirror; then
+        for mirror_base in "${GITHUB_MIRROR_PROXY_BASES[@]}"; do
+            urls+=("${mirror_base}/${repo}/releases/latest/download/${asset}")
+        done
+    fi
+    urls+=("${GITHUB_OFFICIAL_BASE}/${repo}/releases/latest/download/${asset}")
+
+    printf '%s\n' "${urls[@]}"
+}
+
+github_clone_urls() {
+    local repo extra_mirror
+    local -a urls
+    repo="$1"
+    urls=()
+    extra_mirror="$(github_repo_extra_mirror_url "$repo" || true)"
+
+    if _github_use_mirror; then
+        if [ -n "$extra_mirror" ]; then
+            urls+=("$extra_mirror")
+        fi
+        urls+=("${GITHUB_MIRROR_GITCLONE_BASE}/${repo}.git")
+    fi
+    urls+=("${GITHUB_OFFICIAL_BASE}/${repo}.git")
+
+    printf '%s\n' "${urls[@]}"
+}
